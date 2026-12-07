@@ -103,10 +103,17 @@ def get_cash(conn) -> float:
     return float(row["value"]) if row else 0.0
 
 
+def get_principal(conn):
+    """元金（円）。未入力なら None."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'principal'").fetchone()
+    return float(row["value"]) if row else None
+
+
 def _holdings_payload(conn) -> dict:
     rates = load_rates(conn)
     rows = conn.execute("SELECT * FROM holdings ORDER BY id").fetchall()
-    return {"holdings": [enrich(r, rates) for r in rows], "rates": rates, "cash": get_cash(conn)}
+    return {"holdings": [enrich(r, rates) for r in rows], "rates": rates, "cash": get_cash(conn),
+            "principal": get_principal(conn)}
 
 
 def _fill_name(data: dict) -> None:
@@ -223,6 +230,22 @@ def set_cash():
         abort(400, "買付余力は数値で入力してください")
     with connect() as conn:
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('buying_power', ?)", (str(cash),))
+        return jsonify(_holdings_payload(conn))
+
+
+@app.put("/api/principal")
+def set_principal():
+    """元金。空欄なら未入力に戻す."""
+    val = (request.get_json(force=True) or {}).get("principal")
+    with connect() as conn:
+        if val in (None, ""):
+            conn.execute("DELETE FROM settings WHERE key = 'principal'")
+        else:
+            try:
+                val = float(val)
+            except (TypeError, ValueError):
+                abort(400, "元金は数値で入力してください")
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('principal', ?)", (str(val),))
         return jsonify(_holdings_payload(conn))
 
 
@@ -348,15 +371,16 @@ def save_snapshot():
         total_cost = sum(h["cost"] for h in rows)
         total_pl = total_value - total_cost
         cash = get_cash(conn)
+        principal = get_principal(conn)
         used = {h["currency"]: rates[h["currency"]]["rate"] for h in rows if h["currency"] != "JPY"}
 
         # 同日のデータは上書き
         conn.execute("DELETE FROM snapshots WHERE date = ?", (date,))
         conn.execute(
-            "INSERT INTO snapshots (date, total_value, total_cost, total_pl, saved_at, fx_rates, cash)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO snapshots (date, total_value, total_cost, total_pl, saved_at, fx_rates, cash, principal)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (date, total_value, total_cost, total_pl, now.strftime("%Y-%m-%d %H:%M:%S"),
-             json.dumps(used) if used else None, cash),
+             json.dumps(used) if used else None, cash, principal),
         )
         # 同じ銘柄コードが複数行ある場合は合算して保存
         # price / avg_cost は銘柄の通貨、value / cost / pl は円
@@ -379,7 +403,7 @@ def save_snapshot():
                  m["value"] - m["cost"], m["currency"], m["fx_rate"]),
             )
     return jsonify({"date": date, "total_value": total_value, "total_cost": total_cost, "total_pl": total_pl,
-                    "cash": cash})
+                    "cash": cash, "principal": principal})
 
 
 @app.get("/api/snapshots")

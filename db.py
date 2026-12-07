@@ -112,6 +112,7 @@ MIGRATIONS = {
     "snapshots": {
         "fx_rates": "TEXT",                           # その日のレート一覧 (JSON)
         "cash": "REAL",                               # その日の買付余力（以前の保存分は空）
+        "principal": "REAL",                          # その日の元金（以前の保存分は空）
     },
     "dividend_records": {
         "month": "INTEGER",                           # 配当の受取月 1〜12（以前の分は空）
