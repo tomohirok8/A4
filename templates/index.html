@@ -76,6 +76,17 @@
   .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
   .tile .lbl { color: var(--text-secondary); font-size: 12px; }
   .tile .val { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* ポートフォリオの集計は6列×2段。狭い画面では空白を詰めて折り返す */
+  .tiles.summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1100px) {
+    .tiles.summary { gap: 8px; }
+    .tiles.summary .tile { padding: 10px; }
+    .tiles.summary .val, .tiles.summary .tile input { font-size: 16px; }
+  }
+  @media (max-width: 860px) {
+    .tiles.summary { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .tiles.summary .blank { display: none; }
+  }
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
   @media (max-width: 520px) { .charts { grid-template-columns: 1fr; } }
   .chartbox { position: relative; height: 300px; }
@@ -173,18 +184,23 @@
   </nav>
 
   <div id="view-portfolio">
-  <div class="tiles">
-    <div class="tile"><div class="lbl">総評価額</div><div class="val" id="t-value">-</div></div>
+  <div class="tiles summary">
+    <div class="tile"><div class="lbl">元金（円）</div><input id="principal" inputmode="decimal" placeholder="未入力" title="証券口座に入金した金額の合計"></div>
     <div class="tile"><div class="lbl">総取得額</div><div class="val" id="t-cost">-</div></div>
-    <div class="tile"><div class="lbl">総損得</div><div class="val" id="t-pl">-</div></div>
-    <div class="tile"><div class="lbl">年間配当合計</div><div class="val" id="t-div">-</div></div>
+    <div class="tile"><div class="lbl">総評価額</div><div class="val" id="t-value">-</div></div>
     <div class="tile"><div class="lbl">買付余力（円）</div><input id="cash" inputmode="decimal" title="証券口座の買付余力を入力"></div>
     <div class="tile"><div class="lbl">総資産</div><div class="val" id="t-total">-</div><div class="s">買付余力 ＋ 総評価額</div></div>
-    <div class="tile"><div class="lbl">元金（円）</div><input id="principal" inputmode="decimal" placeholder="未入力" title="証券口座に入金した金額の合計"></div>
-    <div class="tile" title="総評価額 ＋ 買付余力 − 元金（含み損益を含む）"><div class="lbl">元金からの増減</div>
-      <div class="val" id="t-gain">-</div><div class="s" id="t-gain-rate">総評価額 ＋ 買付余力 − 元金</div></div>
+    <div class="tile"><div class="lbl">年間配当合計</div><div class="val" id="t-div">-</div></div>
+
+    <div class="blank" aria-hidden="true"></div>
     <div class="tile" title="総取得額 ＋ 買付余力 − 元金（売却や配当で確定した分。含み損益は含まない）"><div class="lbl">確定増減額</div>
       <div class="val" id="t-fixed">-</div><div class="s" id="t-fixed-rate">総取得額 ＋ 買付余力 − 元金</div></div>
+    <div class="tile"><div class="lbl">総損得</div><div class="val" id="t-pl">-</div></div>
+    <div class="blank" aria-hidden="true"></div>
+    <div class="tile" title="総評価額 ＋ 買付余力 − 元金（含み損益を含む）"><div class="lbl">元金からの増減</div>
+      <div class="val" id="t-gain">-</div><div class="s" id="t-gain-rate">総評価額 ＋ 買付余力 − 元金</div></div>
+    <div class="tile" title="標準税率で計算: 日本株 20.315%、外国株 28.283%（米国10%源泉後に国内20.315%）。NISA は考慮していません"><div class="lbl">税引後年間配当</div>
+      <div class="val" id="t-div-net">-</div><div class="s">標準税率で計算</div></div>
   </div>
 
   <section class="card">
@@ -503,6 +519,7 @@ function renderTotals() {
   $("#t-cost").textContent = yen(cost);
   $("#t-pl").textContent = signed(pl); $("#t-pl").className = "val " + cls(pl);
   $("#t-div").textContent = yen(div);
+  $("#t-div-net").textContent = yen(holdings.reduce((a, h) => a + (h.dividend_net ?? 0), 0));
 }
 
 async function loadHoldings() { setData(await api("GET", "/api/holdings")); }

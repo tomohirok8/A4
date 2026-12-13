@@ -58,6 +58,9 @@ def enrich(row, rates: dict) -> dict:
     h["pl"] = h["value"] - h["cost"] if ok else None
     h["pl_rate"] = h["pl"] / h["cost"] * 100 if ok and h["cost"] else None
     h["dividend_total"] = h["dividend_per_share"] * h["shares"] * fx if fx else None
+    # 税引後の配当額。税率は配当実績と同じ標準税率（日本株 20.315%、外国株 28.283%）
+    h["dividend_net"] = (h["dividend_total"] * (1 - default_tax(h["currency"]) / 100)
+                         if h["dividend_total"] is not None else None)
     # 配当利回り（銘柄の通貨どうしで計算するので為替は関係しない）
     dps = h["dividend_per_share"]
     h["yield_cost"] = dps / h["avg_cost"] * 100 if h["avg_cost"] else None
