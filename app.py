@@ -2,6 +2,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from decimal import ROUND_DOWN, Decimal
 
 from flask import Flask, abort, jsonify, render_template, request
 
@@ -488,6 +489,25 @@ def default_tax(currency: str) -> float:
     return DEFAULT_TAX.get(currency, DEFAULT_TAX_FOREIGN)
 
 
+def _floor(v: Decimal) -> Decimal:
+    return v.quantize(Decimal(1), rounding=ROUND_DOWN)
+
+
+def net_dividend(dps: float, shares: float, fx: float, currency: str, tax_rate) -> int:
+    """1回の支払いの手取り（円）。税金は税目ごとに1円未満を切り捨てる。
+
+    標準税率: 所得税・復興特別所得税 15.315% と住民税 5% を別々に計算。
+    外貨建ては先に米国の源泉 10% を引き、残りに国内の税をかける。
+    標準以外の税率を入力した行は、その税率で計算した税額を1回だけ切り捨てる。
+    """
+    # float の誤差で切り捨て結果がずれないよう Decimal で計算する
+    gross = _floor(Decimal(str(dps)) * Decimal(str(shares)) * Decimal(str(fx)))
+    if tax_rate is not None and tax_rate != default_tax(currency):
+        return int(gross - _floor(gross * Decimal(str(tax_rate)) / 100))
+    base = gross if currency == "JPY" else gross - _floor(gross * Decimal("0.10"))
+    return int(base - _floor(base * Decimal("0.15315")) - _floor(base * Decimal("0.05")))
+
+
 def enrich_dividend(row, rates: dict) -> dict:
     d = dict(row)
     fx = d["fx_rate"] or (rates.get(d["currency"]) or {}).get("rate")
@@ -496,7 +516,8 @@ def enrich_dividend(row, rates: dict) -> dict:
     d["tax_used"] = tax
     d["gross_native"] = d["dps"] * d["shares"]
     d["gross"] = d["gross_native"] * fx if fx else None          # 額面（円）
-    d["net"] = d["gross"] * (1 - tax / 100) if d["gross"] is not None else None  # 手取り（円）
+    d["net"] = (net_dividend(d["dps"], d["shares"], fx, d["currency"], d["tax_rate"])
+                if fx else None)                                   # 手取り（円）
     return d
 
 
