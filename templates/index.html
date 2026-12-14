@@ -60,6 +60,10 @@
   td input:disabled { color: var(--text-muted); }
   .subline { font-size: 12px; line-height: 1.3; }
   .cur-tag { color: var(--text-muted); font-size: 11px; }
+  .sort-btn { all: unset; cursor: pointer; white-space: nowrap; }
+  .sort-btn:hover { color: var(--text-primary); }
+  .sort-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+  .sort-mark { display: inline-block; margin-left: 4px; }
   th .unit { display: block; font-weight: 400; font-size: 11px; color: var(--text-muted); }
   td input::placeholder { color: var(--text-muted); }
   .fx { display: inline-flex; gap: 12px; align-items: center; color: var(--text-secondary); font-size: 13px; }
@@ -218,7 +222,7 @@
       <table>
         <thead>
           <tr>
-            <th></th><th>銘柄コード</th><th>銘柄名</th><th>通貨</th>
+            <th></th><th data-sort-th="holdings"><button type="button" class="sort-btn" data-sort="holdings" title="クリックで 昇順 → 降順 → 登録順 に切り替え">銘柄コード<span class="sort-mark" aria-hidden="true"></span></button></th><th>銘柄名</th><th>通貨</th>
             <th class="num">取得単価</th><th class="num" title="外貨建て銘柄を買ったときの為替レート。空欄なら現在のレートで計算">取得時レート</th>
             <th class="num">所持数</th><th class="num">現在株価</th>
             <th class="num">評価額(円)</th>
@@ -307,7 +311,7 @@
       <div class="tablewrap">
         <table>
           <thead><tr>
-            <th>銘柄コード</th><th>銘柄名</th>
+            <th data-sort-th="dividends"><button type="button" class="sort-btn" data-sort="dividends" title="クリックで 昇順 → 降順 → 登録順 に切り替え">銘柄コード<span class="sort-mark" aria-hidden="true"></span></button></th><th>銘柄名</th>
             <th title="銘柄コードを入れると、決算期末の3か月後（期末配当）か9か月後（中間配当）を自動入力">受取月</th><th>通貨</th>
             <th class="num">配当単価<span class="unit">1株・その回</span></th><th class="num">所持数</th>
             <th class="num" title="外貨建て配当を受け取ったときの為替レート。空欄なら現在のレート">為替レート</th>
@@ -402,6 +406,35 @@ const pref = {
   get(k, def) { try { const v = localStorage.getItem("pf." + k); return v == null ? def : JSON.parse(v); } catch { return def; } },
   set(k, v) { try { localStorage.setItem("pf." + k, JSON.stringify(v)); } catch { /* 保存できなくても動作は続ける */ } },
 };
+
+// 銘柄コードでの並べ替え（表示だけ。保存データの順番は変えない）
+// "asc" 昇順 / "desc" 降順 / "" 登録順
+const sortDir = { holdings: pref.get("sort.holdings", ""), dividends: pref.get("sort.dividends", "") };
+function sortBySymbol(list, dir) {
+  if (!dir) return list;
+  const sign = dir === "desc" ? -1 : 1;
+  return [...list].sort((a, b) => {
+    // コード未入力の行は、どちらの向きでも末尾
+    if (!a.symbol || !b.symbol) return (a.symbol ? 0 : 1) - (b.symbol ? 0 : 1);
+    return sign * a.symbol.localeCompare(b.symbol, "en")
+      || (a.month ?? 13) - (b.month ?? 13);  // 同じ銘柄の配当は受取月順
+  });
+}
+function renderSortMarks() {
+  document.querySelectorAll("[data-sort-th]").forEach((th) => {
+    const d = sortDir[th.dataset.sortTh];
+    th.setAttribute("aria-sort", d === "asc" ? "ascending" : d === "desc" ? "descending" : "none");
+    th.querySelector(".sort-mark").textContent = d === "asc" ? "▲" : d === "desc" ? "▼" : "⇅";
+  });
+}
+document.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.sort;
+  sortDir[k] = { "": "asc", asc: "desc", desc: "" }[sortDir[k]] ?? "";
+  pref.set("sort." + k, sortDir[k]);
+  renderSortMarks();
+  if (k === "holdings") renderRows(); else renderDividends();
+}));
+renderSortMarks();
 const charts = {};
 
 function status(msg, err = false) {
@@ -429,7 +462,7 @@ const FIELDS = [
 function renderRows() {
   const tb = $("#rows"); tb.innerHTML = "";
   const hideZero = $("#hide-zero").checked;
-  const shown = hideZero ? holdings.filter((h) => h.shares !== 0) : holdings;
+  const shown = sortBySymbol(hideZero ? holdings.filter((h) => h.shares !== 0) : holdings, sortDir.holdings);
   const nHidden = holdings.length - shown.length;
   $("#hidden-count").textContent = hideZero && nHidden ? `（${nHidden}件）` : "";
   for (const h of shown) {
@@ -1086,7 +1119,7 @@ function renderDividends() {
   $("#d-prev").disabled = idx <= 0; $("#d-next").disabled = idx >= years.length - 1;
   document.querySelectorAll(".d-year").forEach((el) => { el.textContent = divYear; });
 
-  const rows = divData.records.filter((r) => r.year === divYear);
+  const rows = sortBySymbol(divData.records.filter((r) => r.year === divYear), sortDir.dividends);
   const tb = $("#d-rows"); tb.innerHTML = "";
   for (const r of rows) {
     const tr = document.createElement("tr");
